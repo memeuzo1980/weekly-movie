@@ -22,12 +22,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: 集計(実データ)
+      - name: 集計(TMDB)
         if: ${{ !inputs.demo }}
         env:
-          X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
           TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python -m moviebuzz collect
 
       - name: 集計(デモ)
