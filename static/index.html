@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1F5FA8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>シネマ・バズ週報</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<style>
+/* Layout: 1カラムのランキング帳。上部に週と国の切替、下に順位カードを縦に並べる */
+:root{
+  --bg:#EDF0F4; --surface:#FFFFFF; --ink:#16202D; --muted:#5B6878; --line:#D5DBE3;
+  --accent:#1F5FA8; --accent-soft:#DCE8F6; --up:#1E7F4F; --down:#B3372C; --note:#FFF3D6; --note-ink:#6B4E0E;
+  --font-body:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",sans-serif;
+  --font-num:"Space Grotesk","Zen Kaku Gothic New",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0E151E; --surface:#16202C; --ink:#E7EDF4; --muted:#9AA7B6; --line:#263444;
+  --accent:#7DB1EC; --accent-soft:#1D3048; --up:#5CC98F; --down:#F08A7E; --note:#3A2F14; --note-ink:#F1D79A; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0E151E; --surface:#16202C; --ink:#E7EDF4; --muted:#9AA7B6; --line:#263444;
+  --accent:#7DB1EC; --accent-soft:#1D3048; --up:#5CC98F; --down:#F08A7E; --note:#3A2F14; --note-ink:#F1D79A; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);line-height:1.65;
+  padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:1.5rem;line-height:1.3;margin:0;text-wrap:balance}
+.sub{margin:0;color:var(--muted);font-size:.875rem}
+.note{background:var(--note);color:var(--note-ink);border-radius:8px;padding:10px 12px;font-size:.8125rem}
+.controls{display:flex;flex-direction:column;gap:10px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+label.lbl{font-size:.75rem;color:var(--muted);letter-spacing:.06em}
+select{font:inherit;font-size:.9375rem;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0;max-width:100%}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;min-width:0}
+.chip{flex:none;font:inherit;font-size:.875rem;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer}
+.empty{background:var(--surface);border:1px dashed var(--line);border-radius:12px;padding:20px;color:var(--muted);text-align:center}
+.nolink{font-size:.8125rem;color:var(--muted);border:1px dashed var(--line);border-radius:8px;padding:5px 12px}
+.srcs{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.src{font-family:var(--font-num);font-size:.75rem;font-variant-numeric:tabular-nums;background:var(--accent-soft);border-radius:6px;padding:2px 8px}
+.src b{font-family:var(--font-body);font-weight:500;margin-right:4px}
+.src small{color:var(--muted);margin-left:2px;font-size:.68rem}
+.chip small{font-family:var(--font-num);color:var(--muted);margin-right:6px;font-size:.7rem;letter-spacing:.05em}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.chip[aria-pressed="true"] small{color:#fff;opacity:.85}
+:root[data-theme="dark"] .chip[aria-pressed="true"]{color:#0E151E}
+:root[data-theme="dark"] .chip[aria-pressed="true"] small{color:#0E151E}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .chip[aria-pressed="true"]{color:#0E151E}
+  :root:not([data-theme="light"]) .chip[aria-pressed="true"] small{color:#0E151E}}
+.chip:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 12px}
+.rank{font-family:var(--font-num);font-weight:700;font-size:2rem;line-height:1;color:var(--accent);font-variant-numeric:tabular-nums;grid-row:span 4;text-align:center;padding-top:2px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.title{margin:0;font-size:1.0625rem;line-height:1.4;font-weight:700;min-width:0}
+.genre{font-size:.75rem;color:var(--muted)}
+.chg{flex:none;font-family:var(--font-num);font-size:.75rem;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--ink);white-space:nowrap}
+.chg.up{color:var(--up)} .chg.down{color:var(--down)}
+.bar{display:flex;align-items:center;gap:10px}
+.track{flex:1;height:6px;border-radius:3px;background:var(--accent-soft);min-width:0;overflow:hidden}
+.fill{display:block;height:100%;background:var(--accent);border-radius:3px}
+.cnt{font-family:var(--font-num);font-size:.8125rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.why{margin:6px 0 0;font-size:.9rem}
+.why b{font-size:.75rem;color:var(--muted);letter-spacing:.06em;margin-right:6px}
+dl{margin:6px 0 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;font-size:.84rem}
+dt{color:var(--muted)} dd{margin:0}
+.links{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.links a{font-size:.8125rem;color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:5px 12px}
+.links a:hover{background:var(--accent-soft)}
+footer{font-size:.75rem;color:var(--muted)}
+code{font-family:var(--font-num);font-size:.78rem}
+@media(prefers-reduced-motion:no-preference){.fill{transition:width .4s ease}}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>シネマ・バズ週報</h1>
+    <p class="sub">Xで直近1週間に話題になった映画 TOP10（国別）</p>
+  </header>
+  <div class="controls">
+    <div class="row"><label class="lbl" for="week">集計期間</label><select id="week"></select></div>
+    <div class="chips" id="chips" role="group" aria-label="国を選ぶ"></div>
+  </div>
+  <ol class="list" id="list"></ol>
+  <footer>話題スコアは、集計元ごとに作品の最大値を100として正規化し、重み付けして合算した値です(Xは国別、IMDb・Letterboxdは世界共通、Filmarksは日本のみ)。データが取れた集計元だけで按分します。順位の増減は前回の集計との比較です。</footer>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+let meta=null, week=null, cur='WW';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl=u=>/^https?:\/\//i.test(u||'')?esc(u):null;
+const fmt=n=>n>=10000?(n/10000).toFixed(1)+'万':Math.round(n).toLocaleString('ja-JP');
+const dateJa=s=>s.replace(/-/g,'/');
+const STATIC=document.documentElement.dataset.static==='1';
+function dataUrl(p){
+  if(!STATIC)return p;
+  if(p.startsWith('/api/meta'))return 'data/meta.json';
+  const q=new URLSearchParams(p.split('?')[1]);
+  return `data/rankings/${q.get('week')}_${q.get('country')}.json`;
+}
+async function api(p){const r=await fetch(dataUrl(p));if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
+function chg(c){
+  if(!c)return '';
+  if(c.type==='new')return '<span class="chg">前週圏外</span>';
+  if(c.type==='up')return `<span class="chg up">▲ ${c.by}</span>`;
+  if(c.type==='down')return `<span class="chg down">▼ ${c.by}</span>`;
+  return '<span class="chg">変動なし</span>';
+}
+function link(url,label){
+  const u=safeUrl(url);
+  return u?`<a href="${u}" target="_blank" rel="noopener noreferrer">${label}</a>`:`<span class="nolink">${label}は未登録</span>`;
+}
+function srcChips(r){
+  return meta.sources.filter(s=>r.sources&&r.sources[s.name]).map(s=>
+    `<span class="src"><b>${esc(s.label)}</b> ${fmt(r.sources[s.name])}<small>${esc(s.unit)}</small></span>`).join('');
+}
+function renderChips(){
+  $('chips').innerHTML=meta.countries.map(c=>`<button class="chip" type="button" data-c="${esc(c.code)}" aria-pressed="${c.code===cur}"><small>${esc(c.code)}</small>${esc(c.name)}</button>`).join('');
+}
+function render(items){
+  if(!items.length){$('list').innerHTML='<li class="empty">この週・この国のデータがありません。</li>';return}
+  const max=Math.max(...items.map(i=>i.score||0))||1;
+  $('list').innerHTML=items.map(r=>`<li class="card">
+    <div class="rank">${r.rank}</div>
+    <div class="top"><div><h2 class="title">『${esc(r.title)}』</h2></div>${chg(r.change)}</div>
+    <div class="bar"><span class="track"><span class="fill" style="width:${Math.max(6,Math.round((r.score||0)/max*100))}%"></span></span><span class="cnt">スコア ${(r.score||0).toFixed(1)}</span></div>
+    <div>
+      <div class="srcs">${srcChips(r)}</div>
+      <p class="why"><b>話題の理由</b>${esc(r.reason||'（要約なし）')}</p>
+      <dl><dt>監督</dt><dd>${esc(r.director||'不明')}</dd><dt>出演</dt><dd>${esc((r.cast||[]).join('、')||'不明')}</dd></dl>
+      <div class="links">${link(r.official_url,'公式ページ')}${link(r.wiki_ja||r.wiki_en,'Wikipedia')}</div>
+    </div></li>`).join('');
+}
+async function load(){
+  try{
+    const d=await api(`/api/rankings?week=${encodeURIComponent(week)}&country=${encodeURIComponent(cur)}`);
+    render(d.items);
+  }catch(e){$('list').innerHTML=`<li class="empty">読み込みに失敗しました（${esc(e.message)}）</li>`}
+}
+async function init(){
+  try{meta=await api('/api/meta')}catch(e){$('list').innerHTML='<li class="empty">サーバーに接続できません。</li>';return}
+  if(!meta.weeks.length){
+    $('list').innerHTML='<li class="empty">まだデータがありません。<code>python3 -m moviebuzz collect</code> を実行してください。</li>';
+    return;
+  }
+  week=meta.weeks[0].end;
+  $('week').innerHTML=meta.weeks.map((w,i)=>`<option value="${esc(w.end)}">${dateJa(w.start)}〜${dateJa(w.end)}${i===0?'（最新）':''}</option>`).join('');
+  $('week').addEventListener('change',e=>{week=e.target.value;load()});
+  $('chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;cur=b.dataset.c;renderChips();load()});
+  renderChips();load();
+}
+if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+init();
+</script>
