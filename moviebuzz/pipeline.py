@@ -1,82 +1,78 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
-from .config import CANDIDATE_LIMIT, COUNTRIES, DEFAULT_WEIGHTS, TOP_N, WORLD
+from .config import COUNTRIES, RELEASE_WINDOW_DAYS, TOP_N, WORLD
 from .net import ApiError
-from .sources import Ctx, XSource, blend, build_query  # noqa: F401  (build_queryは互換のため再公開)
 
 
-def collect(db, x, tmdb, wiki, reasoner, countries=COUNTRIES, *, extra_sources=(), weights=None,
-            top_n: int = TOP_N, limit: int = CANDIDATE_LIMIT, use_place: bool = False,
+def make_reason(item: dict, prev_week: str | None, prev_score: float | None, today: date) -> str:
+    """TMDBの値だけから「なぜ上位か」の説明文を作る(要約AIは使わない)。"""
+    parts: list[str] = []
+    rd = item.get("release_date")
+    if rd:
+        try:
+            days = (today - date.fromisoformat(rd)).days
+            if days == 0:
+                parts.append("本日公開")
+            elif 0 < days <= 60:
+                parts.append(f"公開から{days}日")
+        except ValueError:
+            pass
+    if prev_week:
+        if prev_score is None:
+            parts.append("前回のTOP10圏外から登場")
+        elif prev_score > 0:
+            pct = round((item["popularity"] / prev_score - 1) * 100)
+            parts.append(f"人気スコアは前回比{pct:+d}%" if pct else "人気スコアは前回と同程度")
+    if item.get("vote_count", 0) >= 50 and item.get("vote_average", 0) > 0:
+        parts.append(f"評価{item['vote_average']:.1f}({item['vote_count']:,}票)")
+    return "。".join(parts) + "。" if parts else "TMDBの人気スコアが高い作品です。"
+
+
+def collect(db, tmdb, countries=COUNTRIES, *, top_n: int = TOP_N,
             now: datetime | None = None, log=print) -> dict:
-    """1週間分を集計してDBに保存する。week_end は実行日(UTC)。
+    """TMDBだけを使って国別・世界全体のTOP10を作り、DBに保存する。week_end は実行日(UTC)。
 
-    x はXのクライアント(投稿数の集計と、話題の理由に使うポストの取得)。
-    extra_sources は IMDb / Letterboxd / JustWatch / Filmarks などの追加の集計元。
+    世界全体 = TMDBの今週のトレンド作品を、人気スコア順に並べたもの
+    国別     = その国で直近 RELEASE_WINDOW_DAYS 日に劇場公開された作品を、人気スコア順に並べたもの
     """
     now = now or datetime.now(timezone.utc)
-    end = now - timedelta(seconds=30)
-    start = now - timedelta(days=6, hours=23)  # recent検索は7日以内にしか遡れない
-    week_end = now.date().isoformat()
-    weights = weights or DEFAULT_WEIGHTS
+    today = now.date()
+    week_end = today.isoformat()
+    window_start = (today - timedelta(days=RELEASE_WINDOW_DAYS)).isoformat()
+    prev_week = db.previous_week(week_end)
     run_id = db.start_run(week_end)
     errors: list[str] = []
 
-    # 1. 候補作品とメタデータ(30日キャッシュ)
-    movies: dict[int, dict] = {}
-    for mid in tmdb.candidates(countries)[:limit]:
-        m = db.fresh_movie(mid)
-        if not m:
-            try:
-                d = tmdb.details(mid)
-                try:
-                    ja, en = wiki.links(d.get("imdb_id")) if d.get("imdb_id") else (None, None)
-                except ApiError as e:
-                    errors.append(f"wikidata {mid}: {e}")
-                    ja = en = None
-                db.upsert_movie(d, ja, en)
-                m = db.fresh_movie(mid)
-            except ApiError as e:
-                errors.append(f"tmdb {mid}: {e}")
-                continue
-        movies[mid] = m
-    log(f"候補 {len(movies)} 作品")
-
-    # 2. 各集計元から数値を集める(1つ失敗しても他は続ける)
-    xs = XSource(x)
-    sources = [xs, *extra_sources]
-    ctx = Ctx(movies=movies, countries=list(countries), start=start, end=end, week_end=week_end,
-              db=db, errors=errors, log=log, use_place=use_place)
-    values: dict[str, dict] = {}
-    for s in sources:
-        try:
-            values[s.name] = s.fetch(ctx)
-        except (ApiError, OSError, ValueError) as e:
-            errors.append(f"{s.name}: {e}")
-            values[s.name] = {}
-        db.save_source_stats(week_end, s.name, [(c, i, v) for (c, i), v in values[s.name].items()])
-
-    # 3. 国別・世界全体で話題スコアを出し、上位N作品に理由を付けて保存
-    film_ids = list(movies)
-    used_by_code: dict[str, list[str]] = {}
     for c in [*countries, WORLD]:
-        scores, used = blend(sources, values, weights, c.code, film_ids)
-        used_by_code[c.code] = used
-        ranked = sorted(((sc, mid) for mid, sc in scores.items() if sc > 0),
-                        key=lambda t: (-t[0], t[1]))[:top_n]
+        try:
+            pool = tmdb.trending() if c.code == WORLD.code else tmdb.discover(c, window_start, week_end)
+        except ApiError as e:
+            errors.append(f"{c.code}: {e}")   # 失敗した国は、前回保存ぶんを消さずに残す
+            continue
+        by_id = {m["id"]: m for m in pool}
+        ranked = sorted(by_id.values(), key=lambda m: (-m["popularity"], m["id"]))[:top_n]
+        if not ranked:
+            errors.append(f"{c.code}: 作品が1件も返りませんでした")
+            continue
+        prev = db.prev_scores(prev_week, c.code) if prev_week else {}
         rows = []
-        for rank, (sc, mid) in enumerate(ranked, 1):
-            reason = None
-            try:
-                posts = x.sample(xs.queries[(c.code, mid)])
-                reason = reasoner.explain(movies[mid]["title"], c.name, posts)
-            except ApiError as e:
-                errors.append(f"reason {c.code}/{mid}: {e}")
-            rows.append((rank, mid, int(values["x"].get((c.code, mid), 0)), round(sc, 2), reason))
+        for rank, m in enumerate(ranked, 1):
+            if not db.fresh_movie(m["id"]):
+                try:
+                    d = tmdb.details(m["id"])
+                except ApiError as e:
+                    errors.append(f"details {m['id']}: {e}")
+                    d = {"id": m["id"], "title": m["title"], "original_title": m["original_title"]}
+                db.upsert_movie(d)
+            rows.append((rank, m["id"], round(m["popularity"], 2),
+                         make_reason(m, prev_week, prev.get(m["id"]), today),
+                         m["vote_average"], m["vote_count"], m["release_date"]))
         db.save_week(week_end, c.code, rows)
+        log(f"保存: {c.code} ({len(rows)}件)")
 
     status = "ok" if not errors else "partial"
     db.finish_run(run_id, status, "\n".join(errors))
-    log(f"保存しました week_end={week_end} status={status} errors={len(errors)}")
-    return {"week_end": week_end, "status": status, "errors": errors, "used": used_by_code}
+    log(f"完了 week_end={week_end} status={status} errors={len(errors)}")
+    return {"week_end": week_end, "status": status, "errors": errors}

@@ -1,8 +1,8 @@
 """APIキーなしで全体を動かすためのダミー実装(--demo とテストで使用)。作品・人名・数値はすべて架空。"""
 from __future__ import annotations
 
-from .config import WORLD
-from .sources import META, Source
+import hashlib
+from datetime import date, timedelta
 
 FILMS = [
     (1, "星屑の運河", "水野 恒一", ["綾瀬 透子", "Marcus Hale", "李 蒼"], 96),
@@ -23,61 +23,33 @@ FILMS = [
 
 
 def _h(s: str) -> float:
-    x = 2166136261
-    for ch in s:
-        x ^= ord(ch)
-        x = (x * 16777619) & 0xFFFFFFFF
-    return x / 4294967296
+    """文字列から 0〜1 の値を決める(同じ入力なら同じ値)。"""
+    return int(hashlib.md5(s.encode("utf-8")).hexdigest()[:8], 16) / 0x100000000
 
 
 class FakeTMDB:
-    def candidates(self, countries):
-        return [f[0] for f in FILMS]
+    """TMDBClientと同じ形で、架空の作品を返す。"""
+
+    def __init__(self, salt: str = "", today: date | None = None):
+        self.salt = salt
+        self.today = today or date.today()
+
+    def _item(self, f, key: str, today: date) -> dict:
+        fid, title, _, _, buzz = f
+        return {"id": fid, "title": title, "original_title": title,
+                "popularity": round(buzz * (0.3 + 1.4 * _h(f"{key}{fid}{self.salt}")), 3),
+                "vote_average": round(5 + 4 * _h(f"v{fid}"), 1), "vote_count": int(40 + 3000 * _h(f"c{fid}")),
+                "release_date": (today - timedelta(days=(fid * 5) % 80)).isoformat()}
+
+    def trending(self):
+        return [self._item(f, "WW", self.today) for f in FILMS]
+
+    def discover(self, country, start, end):
+        end_d = date.fromisoformat(end)
+        return [self._item(f, country.code, end_d) for f in FILMS if _h(f"in{country.code}{f[0]}") > 0.1]
 
     def details(self, movie_id):
         _, title, director, cast, _ = next(f for f in FILMS if f[0] == movie_id)
-        return {"id": movie_id, "original_title": title, "titles": {"ja": title},
+        return {"id": movie_id, "title": title, "original_title": title, "titles": {"ja": title},
                 "imdb_id": f"tt{9000000 + movie_id}", "homepage": f"https://example.com/film/{movie_id}",
                 "director": director, "cast": cast}
-
-
-class FakeWiki:
-    def links(self, imdb_id):
-        return f"https://ja.wikipedia.org/wiki/Special:Search?search={imdb_id}", None
-
-
-class FakeX:
-    def __init__(self, salt: str = ""):
-        self.salt = salt
-
-    def count(self, query, start, end):
-        buzz = next((f[4] for f in FILMS if f'"{f[1]}"' in query), 50)
-        return int(buzz * (0.3 + 1.4 * _h(query + self.salt)) * 400)
-
-    def sample(self, query, n=30):
-        return [f"デモ用の架空ポスト {i}" for i in range(5)]
-
-
-class FakeReasoner:
-    def explain(self, title, region, posts):
-        return f"(デモ) {region}で『{title}』に関する投稿が多く見られました。実データでは投稿の要約が入ります。"
-
-
-class FakeSource(Source):
-    """IMDb / Letterboxd / JustWatch / Filmarks の代わりに、架空の数値を返す。"""
-
-    def __init__(self, name: str, salt: str = ""):
-        self.name = name
-        self.scope = META[name][2]
-        self.salt = salt
-
-    def fetch(self, ctx):
-        if self.scope == "global":
-            codes = [WORLD.code]
-        elif self.scope == "country":
-            codes = [WORLD.code, *[c.code for c in ctx.countries]]
-        else:
-            codes = [self.scope]
-        buzz = {f[0]: f[4] for f in FILMS}
-        return {(code, mid): int(buzz.get(mid, 50) * (0.2 + 1.6 * _h(f"{self.name}{code}{mid}{self.salt}")) * 30)
-                for code in codes for mid in ctx.movies}

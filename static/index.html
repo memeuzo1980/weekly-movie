@@ -77,14 +77,14 @@ code{font-family:var(--font-num);font-size:.78rem}
 <div class="wrap">
   <header>
     <h1>シネマ・バズ週報</h1>
-    <p class="sub">Xで直近1週間に話題になった映画 TOP10（国別）</p>
+    <p class="sub">TMDBで人気の映画 TOP10（国別）</p>
   </header>
   <div class="controls">
-    <div class="row"><label class="lbl" for="week">集計期間</label><select id="week"></select></div>
+    <div class="row"><label class="lbl" for="week">集計日</label><select id="week"></select></div>
     <div class="chips" id="chips" role="group" aria-label="国を選ぶ"></div>
   </div>
   <ol class="list" id="list"></ol>
-  <footer>話題スコアは、集計元ごとに作品の最大値を100として正規化し、重み付けして合算した値です(Xは国別、IMDb・Letterboxdは世界共通、Filmarksは日本のみ)。データが取れた集計元だけで按分します。順位の増減は前回の集計との比較です。</footer>
+  <footer><p>人気スコアはTMDBの「popularity」です(閲覧・検索・評価などから算出される値で、毎日更新されます)。世界全体はTMDBの今週のトレンド作品、国別はその国で直近90日に劇場公開された作品が対象です。人気スコアは世界共通の値で、国ごとの人気ではありません。順位の増減と「前回比」は前回の集計との比較です。</p><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p></footer>
 </div>
 
 <script>
@@ -104,7 +104,7 @@ function dataUrl(p){
 async function api(p){const r=await fetch(dataUrl(p));if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
 function chg(c){
   if(!c)return '';
-  if(c.type==='new')return '<span class="chg">前週圏外</span>';
+  if(c.type==='new')return '<span class="chg">前回圏外</span>';
   if(c.type==='up')return `<span class="chg up">▲ ${c.by}</span>`;
   if(c.type==='down')return `<span class="chg down">▼ ${c.by}</span>`;
   return '<span class="chg">変動なし</span>';
@@ -113,9 +113,11 @@ function link(url,label){
   const u=safeUrl(url);
   return u?`<a href="${u}" target="_blank" rel="noopener noreferrer">${label}</a>`:`<span class="nolink">${label}は未登録</span>`;
 }
-function srcChips(r){
-  return meta.sources.filter(s=>r.sources&&r.sources[s.name]).map(s=>
-    `<span class="src"><b>${esc(s.label)}</b> ${fmt(r.sources[s.name])}<small>${esc(s.unit)}</small></span>`).join('');
+function stats(r){
+  const out=[];
+  if(r.vote_count>=1&&r.vote_average>0)out.push(`<span class="src"><b>評価</b> ${Number(r.vote_average).toFixed(1)}<small>(${Number(r.vote_count).toLocaleString('ja-JP')}票)</small></span>`);
+  if(r.release_date)out.push(`<span class="src"><b>公開</b> ${dateJa(r.release_date)}</span>`);
+  return out.join('');
 }
 function renderChips(){
   $('chips').innerHTML=meta.countries.map(c=>`<button class="chip" type="button" data-c="${esc(c.code)}" aria-pressed="${c.code===cur}"><small>${esc(c.code)}</small>${esc(c.name)}</button>`).join('');
@@ -126,10 +128,10 @@ function render(items){
   $('list').innerHTML=items.map(r=>`<li class="card">
     <div class="rank">${r.rank}</div>
     <div class="top"><div><h2 class="title">『${esc(r.title)}』</h2></div>${chg(r.change)}</div>
-    <div class="bar"><span class="track"><span class="fill" style="width:${Math.max(6,Math.round((r.score||0)/max*100))}%"></span></span><span class="cnt">スコア ${(r.score||0).toFixed(1)}</span></div>
+    <div class="bar"><span class="track"><span class="fill" style="width:${Math.max(6,Math.round((r.score||0)/max*100))}%"></span></span><span class="cnt">人気スコア ${(r.score||0).toFixed(1)}</span></div>
     <div>
-      <div class="srcs">${srcChips(r)}</div>
-      <p class="why"><b>話題の理由</b>${esc(r.reason||'（要約なし）')}</p>
+      <div class="srcs">${stats(r)}</div>
+      <p class="why"><b>注目の理由</b>${esc(r.reason||'（情報なし）')}</p>
       <dl><dt>監督</dt><dd>${esc(r.director||'不明')}</dd><dt>出演</dt><dd>${esc((r.cast||[]).join('、')||'不明')}</dd></dl>
       <div class="links">${link(r.official_url,'公式ページ')}${link(r.wiki_ja||r.wiki_en,'Wikipedia')}</div>
     </div></li>`).join('');

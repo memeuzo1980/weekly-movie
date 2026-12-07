@@ -6,42 +6,24 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Country:
-    code: str       # 表示・DB保存用の国コード
-    name: str       # 表示名
-    lang: str       # Xの lang: 演算子とTMDB翻訳の言語(ISO 639-1)。空なら言語を絞らない
-    tmdb_lang: str  # TMDBの language パラメータ
+    code: str  # TMDBのregion(ISO 3166-1)と同じ。DB保存・表示にも使う
+    name: str  # 表示名
 
 
 COUNTRIES = [
-    Country("JP", "日本", "ja", "ja-JP"),
-    Country("US", "アメリカ", "en", "en-US"),
-    Country("KR", "韓国", "ko", "ko-KR"),
-    Country("FR", "フランス", "fr", "fr-FR"),
-    Country("BR", "ブラジル", "pt", "pt-BR"),
-    Country("IN", "インド", "en", "en-US"),
-    Country("GB", "イギリス", "en", "en-GB"),
+    Country("JP", "日本"),
+    Country("US", "アメリカ"),
+    Country("KR", "韓国"),
+    Country("FR", "フランス"),
+    Country("BR", "ブラジル"),
+    Country("IN", "インド"),
+    Country("GB", "イギリス"),
 ]
-WORLD = Country("WW", "世界全体", "", "ja-JP")
+WORLD = Country("WW", "世界全体")
 
 TOP_N = 10
-CANDIDATE_LIMIT = 40  # 1回の集計で調べる候補作品の上限(X APIの呼び出し回数に直結する)
-IMPORT_DIR = "imports"  # CSV取り込み型の集計元(Filmarks / Letterboxd / JustWatch)の置き場
-
-# 話題スコアの重み。データが取れた集計元だけで合計1になるよう自動で按分される
-DEFAULT_WEIGHTS = {"x": 0.5, "imdb": 0.2, "letterboxd": 0.1, "justwatch": 0.1, "filmarks": 0.1}
-
-
-def weights() -> dict[str, float]:
-    """MOVIEBUZZ_WEIGHTS="x=0.6,imdb=0.2" のように環境変数で上書きできる。"""
-    w = dict(DEFAULT_WEIGHTS)
-    for part in os.environ.get("MOVIEBUZZ_WEIGHTS", "").split(","):
-        if "=" in part:
-            k, v = part.split("=", 1)
-            try:
-                w[k.strip()] = float(v)
-            except ValueError:
-                raise SystemExit(f"MOVIEBUZZ_WEIGHTS の値が数値ではありません: {part}")
-    return w
+# 国別ランキングの対象は「その国で直近この日数以内に劇場公開された作品」
+RELEASE_WINDOW_DAYS = 90
 
 
 def load_env(path: str = ".env") -> None:
